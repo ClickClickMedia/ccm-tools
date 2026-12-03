@@ -1,5 +1,22 @@
 # CCM Tools — Changelog
 
+## v8.15.4 - Defer JS no longer breaks wp.a11y (Gravity Forms sites)
+
+Reported on safetymits.com: every page threw "(0 , w.default) is not a
+function" from a11y.min.js, and `wp.a11y` was never defined. Defer JS
+deferred `wp-dom-ready` but left `wp-a11y`, which needs it, running
+straight away. Gravity Forms loads `wp-a11y`, so any site with Gravity
+Forms and Defer JS switched on had the same error, and the form's
+screen-reader announcements never worked.
+
+- **Defer JS and Delay JS now look at what depends on a script.** A script
+  is never deferred or delayed when something that runs earlier needs it,
+  at any depth, including through aliases like `jquery`.
+- A dependent that WordPress itself defers does not hold anything back; an
+  async one does, because it can run before anything deferred.
+- The site's own exclude lists count too: excluding a script now keeps the
+  scripts it needs loading normally as well.
+
 ## v8.15.3 - WP Memory Limit no longer writes itself twice
 
 Reported on pro_court_2026: clicking Update on WP Memory Limit without

@@ -445,23 +445,101 @@ function ccm_tools_perf_defer_js($tag, $handle, $src) {
         return $tag;
     }
 
-    $settings = ccm_tools_perf_get_settings();
-    $excludes = isset($settings['defer_js_excludes']) ? (array) $settings['defer_js_excludes'] : array();
+    if (ccm_tools_perf_handle_matches($handle, ccm_tools_perf_defer_excludes())) {
+        return $tag;
+    }
 
-    // Built-in always-exclude — known WP scripts that ship inline `-after`
-    // translations and break if deferred.
-    $always_exclude = array('jquery', 'jquery-core', 'jquery-migrate', 'wp-i18n', 'wp-hooks', 'wp-a11y', 'wp-polyfill');
-    $excludes = array_merge($excludes, $always_exclude);
-
-    // Check if handle is excluded
-    foreach ($excludes as $exclude) {
-        if (strpos($handle, $exclude) !== false) {
-            return $tag;
-        }
+    // Something that runs before deferred scripts depends on this one.
+    if (ccm_tools_perf_is_needed_early($handle, 'ccm_tools_perf_defer_leaves_running')) {
+        return $tag;
     }
 
     // Add defer attribute
     return str_replace(' src=', ' defer src=', $tag);
+}
+
+// Defer JS exclude list: the site's own plus WP scripts that ship inline translations.
+function ccm_tools_perf_defer_excludes() {
+    $settings = ccm_tools_perf_get_settings();
+    $excludes = isset($settings['defer_js_excludes']) ? (array) $settings['defer_js_excludes'] : array();
+    return array_merge($excludes, array('jquery', 'jquery-core', 'jquery-migrate', 'wp-i18n', 'wp-hooks', 'wp-a11y', 'wp-polyfill'));
+}
+
+// Delay JS exclude list, same shape.
+function ccm_tools_perf_delay_excludes() {
+    $settings = ccm_tools_perf_get_settings();
+    $excludes = isset($settings['delay_js_excludes']) ? (array) $settings['delay_js_excludes'] : array();
+    return array_merge($excludes, array('jquery', 'jquery-core', 'jquery-migrate', 'wp-i18n', 'wp-hooks', 'wp-a11y', 'wp-polyfill'));
+}
+
+function ccm_tools_perf_handle_matches($handle, $excludes) {
+    foreach ((array) $excludes as $exclude) {
+        $exclude = trim((string) $exclude);
+        if ($exclude !== '' && strpos($handle, $exclude) !== false) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// True when Defer JS will leave this script running in document order.
+function ccm_tools_perf_defer_leaves_running($handle) {
+    global $wp_scripts;
+    $reg = $wp_scripts->registered[$handle] ?? null;
+    if (!$reg || empty($reg->src)) {
+        return false; // an alias prints nothing; what it pulls in is walked as a dependency
+    }
+    $strategy = $wp_scripts->get_data($handle, 'strategy');
+    if ('defer' === $strategy) {
+        return false;
+    }
+    if ('async' === $strategy) {
+        return true; // may run before any deferred script
+    }
+    return ccm_tools_perf_has_inline_companion($handle)
+        || ccm_tools_perf_handle_matches($handle, ccm_tools_perf_defer_excludes());
+}
+
+// True when Delay JS will leave this script loading normally.
+function ccm_tools_perf_delay_leaves_running($handle) {
+    global $wp_scripts;
+    $reg = $wp_scripts->registered[$handle] ?? null;
+    if (!$reg || empty($reg->src)) {
+        return false;
+    }
+    return ccm_tools_perf_has_inline_companion($handle)
+        || ccm_tools_perf_handle_matches($handle, ccm_tools_perf_delay_excludes());
+}
+
+// True when a script on this page that $runs_early says is not held back depends on
+// $handle at any depth: holding $handle back would run that script before it exists.
+function ccm_tools_perf_is_needed_early($handle, $runs_early) {
+    global $wp_scripts;
+    if (!($wp_scripts instanceof \WP_Scripts)) {
+        return false;
+    }
+    $on_page = array_unique(array_merge((array) $wp_scripts->done, (array) $wp_scripts->to_do, (array) $wp_scripts->in_footer));
+    foreach ($on_page as $other) {
+        if ($other === $handle || !$runs_early($other)) {
+            continue;
+        }
+        $stack = (array) ($wp_scripts->registered[$other]->deps ?? array());
+        $seen  = array();
+        while ($stack) {
+            $dep = array_pop($stack);
+            if (isset($seen[$dep])) {
+                continue;
+            }
+            $seen[$dep] = true;
+            if ($dep === $handle) {
+                return true;
+            }
+            foreach ((array) ($wp_scripts->registered[$dep]->deps ?? array()) as $next) {
+                $stack[] = $next;
+            }
+        }
+    }
+    return false;
 }
 
 /* 4ad0f5180a523de3 */
@@ -497,18 +575,13 @@ function ccm_tools_perf_delay_js($tag, $handle, $src) {
         return $tag;
     }
 
-    $settings = ccm_tools_perf_get_settings();
-    $excludes = isset($settings['delay_js_excludes']) ? (array) $settings['delay_js_excludes'] : array();
+    if (ccm_tools_perf_handle_matches($handle, ccm_tools_perf_delay_excludes())) {
+        return $tag;
+    }
 
-    // Always exclude jQuery and critical scripts
-    $always_exclude = array('jquery', 'jquery-core', 'jquery-migrate', 'wp-i18n', 'wp-hooks', 'wp-a11y', 'wp-polyfill');
-    $excludes = array_merge($excludes, $always_exclude);
-    
-    // Check if handle is excluded
-    foreach ($excludes as $exclude) {
-        if (strpos($handle, $exclude) !== false) {
-            return $tag;
-        }
+    // Something that loads normally depends on this one.
+    if (ccm_tools_perf_is_needed_early($handle, 'ccm_tools_perf_delay_leaves_running')) {
+        return $tag;
     }
     
     // Skip if it's a module
