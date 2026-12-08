@@ -342,6 +342,25 @@ function ccm_tools_webp_check_image_bomb_guard($source_path) {
     return true;
 }
 
+// 'lossless', 'lossy' or 'compare' (encode both, keep lossy only if it saves 20%+). Photos saved as
+// PNG used to be forced lossless; an unknown colour count (-1) keeps that old behaviour.
+function ccm_tools_webp_encode_mode($source_format, $quality, $unique_colors, $pixels) {
+    if ((int) $quality >= 95) {
+        return 'lossless';
+    }
+    if (!in_array(strtolower((string) $source_format), array('png', 'gif'), true)) {
+        return 'lossy';
+    }
+    if ((int) $unique_colors <= 256) {
+        return 'lossless';
+    }
+    return (int) $pixels <= 2000000 ? 'compare' : 'lossy';
+}
+
+function ccm_tools_webp_prefer_lossless($lossy_bytes, $lossless_bytes) {
+    return $lossless_bytes > 0 && ($lossy_bytes <= 0 || $lossy_bytes > 0.8 * $lossless_bytes);
+}
+
 /* 0f7a7490981ca85a */
 function ccm_tools_webp_convert_with_imagick($source_path, $dest_path, $quality, $result) {
     // Guard against image-bomb inputs before asking ImageMagick to decode
@@ -377,37 +396,49 @@ function ccm_tools_webp_convert_with_imagick($source_path, $dest_path, $quality,
 
     $imagick->readImage($source_path);
 
-    // Get source format to determine if it's lossless (PNG/GIF)
     $source_format = strtolower($imagick->getImageFormat());
-    $is_lossless_source = in_array($source_format, array('png', 'gif'));
-    
+
+    // Colour count tells a logo or flat graphic (lossless) from a photo saved as PNG (lossy).
+    $unique_colors = -1;
+    if (in_array($source_format, array('png', 'gif'), true)) {
+        try {
+            $unique_colors = (int) $imagick->getImageColors();
+        } catch (Exception $e) {
+            $unique_colors = -1;
+        }
+    }
+    $mode = ccm_tools_webp_encode_mode($source_format, $quality, $unique_colors,
+        $imagick->getImageWidth() * $imagick->getImageHeight());
+
     // Strip metadata to reduce file size (skip ICC profile handling for speed)
     $imagick->stripImage();
-    
+
     // Set WebP format
     $imagick->setImageFormat('webp');
-    
+
     // Set compression quality
     $imagick->setImageCompressionQuality($quality);
-    
-    // Determine compression mode based on source type and quality setting
-    if ($is_lossless_source) {
-        // PNG/GIF: Use lossless to preserve sharp edges and transparency
-        $imagick->setOption('webp:lossless', 'true');
-        $imagick->setOption('webp:alpha-quality', '100');
-    } else if ($quality >= 95) {
-        // Very high quality: use lossless
-        $imagick->setOption('webp:lossless', 'true');
-    } else {
-        // Standard/high quality: lossy compression (faster than near-lossless)
-        $imagick->setOption('webp:lossless', 'false');
-    }
-    
+
+    // Transparency stays lossless either way, so cut-outs keep clean edges.
+    $imagick->setOption('webp:alpha-quality', '100');
+
     // Use method 4 - good balance of speed and compression (0=fast, 6=slow)
     $imagick->setOption('webp:method', '4');
-    
+
+    if ($mode === 'compare') {
+        $imagick->setOption('webp:lossless', 'false');
+        $lossy_blob = $imagick->getImageBlob();
+        $imagick->setOption('webp:lossless', 'true');
+        $lossless_blob = $imagick->getImageBlob();
+        $blob = ccm_tools_webp_prefer_lossless(strlen($lossy_blob), strlen($lossless_blob)) ? $lossless_blob : $lossy_blob;
+        $written = $blob !== '' && file_put_contents($dest_path, $blob) !== false;
+    } else {
+        $imagick->setOption('webp:lossless', $mode === 'lossless' ? 'true' : 'false');
+        $written = $imagick->writeImage($dest_path);
+    }
+
     // Write the file
-    if ($imagick->writeImage($dest_path)) {
+    if ($written) {
         $result['success'] = true;
         $result['message'] = __('Successfully converted with ImageMagick.', 'ccm-tools');
     } else {
