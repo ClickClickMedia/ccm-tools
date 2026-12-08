@@ -1,5 +1,25 @@
 # CCM Tools — Changelog
 
+## v8.15.5 - PNG photos are converted to lossy WebP
+
+Reported on bioglowskinclinic.com.au: the WebP converter encoded every PNG
+as lossless WebP, whatever the quality setting said. That suits logos, but
+a photo exported as PNG (designer exports, AI-generated images) came out
+at about half its PNG size instead of about a tenth. Bioglow's 242 images
+were 21.7 MB as lossless WebP and 2.1 MB as lossy at quality 80, and the
+homepage's mobile PageSpeed score went from 50 to 87.
+
+- **PNG photos are now lossy WebP at the quality setting.** A PNG with more
+  than 256 colours and up to 2 megapixels is encoded both ways and the lossy
+  version is kept only if it is at least 20% smaller, so logos and icons
+  (anti-aliased edges give them hundreds of colours) stay lossless and sharp.
+  Bigger ones go straight to lossy. Palette images (256 colours or fewer) and
+  GIFs stay lossless as before.
+- Transparency is kept lossless in both cases, so cut-outs keep clean edges.
+- Only new conversions change. WebP files converted before this release
+  are not touched; delete a site's PNG-derived .webp files and run the bulk
+  converter again to re-encode them.
+
 ## v8.15.4 - Defer JS no longer breaks wp.a11y (Gravity Forms sites)
 
 Reported on safetymits.com: every page threw "(0 , w.default) is not a
