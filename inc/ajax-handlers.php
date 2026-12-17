@@ -3325,11 +3325,6 @@ function ccm_tools_ajax_redis_save_settings(): void {
         $settings['async_flush'] = $_POST['async_flush'] === 'true' || $_POST['async_flush'] === '1';
     }
     
-    // Disable comment (HTML footnote) — inverted checkbox
-    if (isset($_POST['disable_comment'])) {
-        $settings['disable_comment'] = $_POST['disable_comment'] === 'true' || $_POST['disable_comment'] === '1';
-    }
-    
     // WooCommerce specific settings
     if (isset($_POST['wc_cache_cart_fragments'])) {
         $settings['wc_cache_cart_fragments'] = $_POST['wc_cache_cart_fragments'] === 'true' || $_POST['wc_cache_cart_fragments'] === '1';

@@ -4147,9 +4147,6 @@
                         if (checkboxFields.includes(key)) {
                             // Checkbox - convert to boolean string
                             data[key] = 'true';
-                        } else if (key === 'disable_comment') {
-                            // Inverted: checkbox checked = footnote ON = disable_comment false
-                            data['disable_comment'] = 'false';
                         } else {
                             data[key] = value;
                         }
@@ -4161,11 +4158,6 @@
                             data[field] = 'false';
                         }
                     });
-                    
-                    // Handle disable_comment inversion when unchecked
-                    if (!formData.has('disable_comment')) {
-                        data['disable_comment'] = 'true';
-                    }
                     
                     const response = await ajax('ccm_tools_redis_save_settings', data);
                     showNotification(response.data.message, 'success');
