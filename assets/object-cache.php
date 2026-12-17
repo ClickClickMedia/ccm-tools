@@ -5,10 +5,10 @@
  * A high-performance Redis-based object cache for WordPress.
  * Features: pipelining, SCAN-based flush, serializer/compression,
  * async flush, ACL auth, retry logic, flush logging, wp_cache_has(),
- * wp_cache_remember(), HTML footnote, KEEPTTL on incr/decr.
+ * wp_cache_remember(), KEEPTTL on incr/decr.
  * 
  * @package CCM_Tools
- * @version 8.15.5
+ * @version 8.16.0
  *
  * This file should be placed in wp-content/object-cache.php
  */
@@ -263,9 +263,6 @@ class CCM_Redis_Object_Cache {
     /** @var float Read timeout (seconds) */
     private $read_timeout = 1.0;
 
-    /** @var bool Whether the HTML footnote is enabled */
-    private $footnote_enabled = false;
-
     /** @var string Configured serializer name */
     private $serializer = 'php';
 
@@ -285,11 +282,6 @@ class CCM_Redis_Object_Cache {
 
         $this->load_config();
         $this->connect();
-
-        // Register shutdown for HTML footnote
-        if ($this->footnote_enabled && function_exists('add_action')) {
-            add_action('shutdown', [$this, 'output_footnote'], 0);
-        }
     }
 
     /* ───── Configuration ───── */
@@ -363,13 +355,6 @@ class CCM_Redis_Object_Cache {
         // Read timeout
         if (defined('WP_REDIS_READ_TIMEOUT')) {
             $this->read_timeout = max(0.1, (float) WP_REDIS_READ_TIMEOUT);
-        }
-
-        // Footnote (HTML comment with stats)
-        if (defined('WP_REDIS_DISABLE_COMMENT') && WP_REDIS_DISABLE_COMMENT) {
-            $this->footnote_enabled = false;
-        } else {
-            $this->footnote_enabled = true;
         }
     }
 
@@ -1619,36 +1604,5 @@ class CCM_Redis_Object_Cache {
             'errors'           => $this->errors,
             'flush_log'        => $this->flush_log,
         ], $this->stats);
-    }
-
-    /* ───── HTML Footnote ───── */
-
-    /**
-     * Append an HTML comment with cache statistics to the page output.
-     * Hooked to 'shutdown' action.
-     */
-    public function output_footnote() {
-        if (
-            (defined('DOING_CRON') && DOING_CRON) ||
-            (defined('DOING_AJAX') && DOING_AJAX) ||
-            (defined('REST_REQUEST') && REST_REQUEST) ||
-            (defined('XMLRPC_REQUEST') && XMLRPC_REQUEST) ||
-            (defined('WP_CLI') && WP_CLI)
-        ) {
-            return;
-        }
-
-        $total   = $this->stats['hits'] + $this->stats['misses'];
-        $ratio   = $total > 0 ? round(($this->stats['hits'] / $total) * 100, 1) : 0;
-        $time_ms = round($this->stats['redis_time'] * 1000, 2);
-
-        printf(
-            "\n<!-- CCM Redis Object Cache | hits: %d, misses: %d, ratio: %s%%, redis calls: %d, redis time: %sms -->\n",
-            $this->stats['hits'],
-            $this->stats['misses'],
-            $ratio,
-            $this->stats['redis_calls'],
-            $time_ms
-        );
     }
 }

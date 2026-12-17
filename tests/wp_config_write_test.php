@@ -205,6 +205,54 @@ foreach ($passwords as $label => $password) {
     }
 }
 
+// ── The HTML footnote was removed in v8.16.0 ────────────────────
+
+/*
+ * A site configured before then carries define('WP_REDIS_DISABLE_COMMENT', ...)
+ * in wp-config.php. The next write must strip it and must not write it again,
+ * whatever the stored settings still say.
+ */
+echo "\nwp-config: retired WP_REDIS_DISABLE_COMMENT\n\n";
+$stale = str_replace(
+    "define( 'WP_DEBUG', false );",
+    "define( 'WP_DEBUG', false );\ndefine( 'WP_REDIS_DISABLE_COMMENT', false );",
+    $WP_CONFIG
+);
+file_put_contents($fixture_dir . '/wp-config.php', $stale);
+$built = array();
+foreach (array(false, true) as $flag) {
+    $built = ccm_tools_redis_build_config_array(array(
+        'host' => '127.0.0.1', 'port' => 6379, 'max_ttl' => 0, 'scheme' => 'tcp',
+        'timeout' => 1, 'read_timeout' => 1, 'disable_comment' => $flag,
+    ));
+    if (array_key_exists('WP_REDIS_DISABLE_COMMENT', $built)) {
+        $failures++;
+        printf("  FAIL build_config_array still emits WP_REDIS_DISABLE_COMMENT (disable_comment=%s)\n", var_export($flag, true));
+    } else {
+        printf("  ok   build_config_array leaves it out (disable_comment=%s)\n", var_export($flag, true));
+    }
+}
+ob_start();
+ccm_tools_redis_add_config($built);
+ob_end_clean();
+$written = (string) @file_get_contents($fixture_dir . '/wp-config.php');
+if (strpos($written, 'WP_REDIS_DISABLE_COMMENT') !== false) {
+    $failures++;
+    echo "  FAIL a stale WP_REDIS_DISABLE_COMMENT define survived the write\n";
+} else {
+    echo "  ok   a stale WP_REDIS_DISABLE_COMMENT define is stripped\n";
+}
+ob_start();
+ccm_tools_redis_add_config(array('WP_REDIS_HOST' => '127.0.0.1'));
+ob_end_clean();
+$written = (string) @file_get_contents($fixture_dir . '/wp-config.php');
+if (strpos($written, 'WP_REDIS_DISABLE_COMMENT') !== false) {
+    $failures++;
+    echo "  FAIL the writer's own defaults re-added WP_REDIS_DISABLE_COMMENT\n";
+} else {
+    echo "  ok   the writer's own defaults do not add it\n";
+}
+
 // Tidy up, including any backups the writer made.
 $rmtree = function ($dir) use (&$rmtree) {
     foreach (glob($dir . '/*') as $f) {

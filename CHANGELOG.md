@@ -1,5 +1,19 @@
 # CCM Tools — Changelog
 
+## v8.16.0 - Redis HTML footnote removed
+
+The Redis drop-in could append an HTML comment with cache hit/miss counts
+and Redis timing to every page. It was a debugging aid nobody used, and it
+was on by default for any site whose wp-config.php did not define
+WP_REDIS_DISABLE_COMMENT as true.
+
+- **The footnote is gone from the drop-in.** Nothing is added to page output
+  any more, whatever WP_REDIS_DISABLE_COMMENT says. Sites pick up the new
+  drop-in automatically when the plugin updates.
+- The "HTML footnote" switch is gone from the Redis settings screen.
+- WP_REDIS_DISABLE_COMMENT is no longer written to wp-config.php, and a
+  leftover define is removed the next time the Redis settings are written.
+
 ## v8.15.5 - PNG photos are converted to lossy WebP
 
 Reported on bioglowskinclinic.com.au: the WebP converter encoded every PNG

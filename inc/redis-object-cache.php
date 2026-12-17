@@ -131,7 +131,6 @@ function ccm_tools_redis_get_settings() {
         'max_ttl' => 0,
         'key_salt' => '',
         'disable_metrics' => true,
-        'disable_comment' => false,
         'enabled' => false,
         'selective_flush' => true,
         'compression' => 'none',
@@ -193,9 +192,6 @@ function ccm_tools_redis_get_settings() {
     }
     if (defined('WP_REDIS_DISABLE_METRICS')) {
         $config_settings['disable_metrics'] = WP_REDIS_DISABLE_METRICS;
-    }
-    if (defined('WP_REDIS_DISABLE_COMMENT')) {
-        $config_settings['disable_comment'] = WP_REDIS_DISABLE_COMMENT;
     }
     if (defined('WP_REDIS_SELECTIVE_FLUSH')) {
         $config_settings['selective_flush'] = WP_REDIS_SELECTIVE_FLUSH;
@@ -277,9 +273,6 @@ function ccm_tools_redis_save_settings($settings) {
     }
     if (isset($settings['disable_metrics'])) {
         $sanitized['disable_metrics'] = (bool) $settings['disable_metrics'];
-    }
-    if (isset($settings['disable_comment'])) {
-        $sanitized['disable_comment'] = (bool) $settings['disable_comment'];
     }
     if (isset($settings['enabled'])) {
         $sanitized['enabled'] = (bool) $settings['enabled'];
@@ -629,7 +622,6 @@ function ccm_tools_redis_build_config_array($settings) {
 
     $config['WP_REDIS_TIMEOUT']      = (float) ($settings['timeout'] ?? 1);
     $config['WP_REDIS_READ_TIMEOUT'] = (float) ($settings['read_timeout'] ?? 1);
-    $config['WP_REDIS_DISABLE_COMMENT'] = empty($settings['disable_comment']) ? false : true;
 
     return $config;
 }
@@ -1330,7 +1322,6 @@ function ccm_tools_redis_add_config($config = array()) {
         'WP_REDIS_PORT' => 6379,
         'WP_REDIS_MAXTTL' => 604800,
         'WP_REDIS_DISABLE_METRICS' => true,
-        'WP_REDIS_DISABLE_COMMENT' => true,
     );
     
     /* de18600fbc29c9cd */
@@ -1476,7 +1467,7 @@ function ccm_tools_render_redis_page() {
     // group eyebrows and the Status panel can say how many are locked there.
     $constants_connection  = array('WP_REDIS_HOST', 'WP_REDIS_PORT', 'WP_REDIS_PATH', 'WP_REDIS_SCHEME', 'WP_REDIS_DATABASE', 'WP_REDIS_USERNAME', 'WP_REDIS_PASSWORD');
     $constants_cache       = array('WP_REDIS_MAXTTL', 'WP_CACHE_KEY_SALT', 'WP_REDIS_SELECTIVE_FLUSH');
-    $constants_advanced    = array('WP_REDIS_TIMEOUT', 'WP_REDIS_READ_TIMEOUT', 'WP_REDIS_RETRY_INTERVAL', 'WP_REDIS_SERIALIZER', 'WP_REDIS_COMPRESSION', 'WP_REDIS_ASYNC_FLUSH', 'WP_REDIS_DISABLE_COMMENT');
+    $constants_advanced    = array('WP_REDIS_TIMEOUT', 'WP_REDIS_READ_TIMEOUT', 'WP_REDIS_RETRY_INTERVAL', 'WP_REDIS_SERIALIZER', 'WP_REDIS_COMPRESSION', 'WP_REDIS_ASYNC_FLUSH');
     $all_managed_constants = ccm_tools_redis_managed_constants();
     $locked_constants       = array_filter($all_managed_constants, 'defined');
     $count_locked           = function (array $list) {
@@ -2007,18 +1998,6 @@ function ccm_tools_render_redis_page() {
                                 </div>
                                 <label class="ccm-toggle">
                                     <input type="checkbox" name="async_flush" <?php checked(!empty($settings['async_flush'])); ?>>
-                                    <span class="ccm-toggle-slider"></span>
-                                </label>
-                            </div>
-                        </div>
-                        <div class="ccm-opt<?php echo empty($settings['disable_comment']) ? ' is-on' : ''; ?>">
-                            <div class="ccm-opt__main">
-                                <div class="ccm-opt__text">
-                                    <span class="ccm-opt__label"><?php _e('HTML footnote', 'ccm-tools'); ?></span>
-                                    <p class="ccm-opt__desc"><?php _e('Appends an HTML comment with cache hit/miss counts and Redis timing to page output, for debugging.', 'ccm-tools'); ?></p>
-                                </div>
-                                <label class="ccm-toggle">
-                                    <input type="checkbox" name="disable_comment" <?php checked(empty($settings['disable_comment'])); ?>>
                                     <span class="ccm-toggle-slider"></span>
                                 </label>
                             </div>
