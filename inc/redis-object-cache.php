@@ -441,6 +441,30 @@ function ccm_tools_redis_install_dropin($force = false) {
         return $result;
     }
     
+    $source_content = @file_get_contents($source_path);
+    if ($source_content === false) {
+        $result['message'] = __('Source object-cache.php file could not be read.', 'ccm-tools');
+        return $result;
+    }
+
+    // Constants go into wp-config.php BEFORE the drop-in goes live: a request that
+    // loads the drop-in first would run it with no database or key salt.
+    $settings = ccm_tools_redis_get_settings();
+    $settings['enabled'] = true;
+    ccm_tools_redis_save_settings($settings);
+
+    $config_written = false;
+    if (function_exists('ccm_tools_redis_build_config_array')) {
+        $cfg = ccm_tools_redis_add_config(ccm_tools_redis_build_config_array($settings));
+        $config_written = !empty($cfg['success']);
+    }
+    if (!$config_written && !ccm_tools_redis_salt_in_force()) {
+        $settings['enabled'] = false;
+        ccm_tools_redis_save_settings($settings);
+        $result['message'] = __('Could not write the Redis settings to wp-config.php, so the drop-in was not installed: it would run without a database or key salt. Check that wp-config.php is writable.', 'ccm-tools');
+        return $result;
+    }
+
     // Backup existing drop-in if it exists
     if ($dropin_status['exists']) {
         $backup_path = WP_CONTENT_DIR . '/object-cache-backup-' . date('Y-m-d-His') . '.php';
@@ -449,34 +473,17 @@ function ccm_tools_redis_install_dropin($force = false) {
             return $result;
         }
     }
-    
-    // Copy the drop-in file
-    if (!@copy($source_path, $dropin_path)) {
+
+    // Atomic replace, so no request ever includes a half-written drop-in.
+    if (!ccm_tools_redis_atomic_write_file($dropin_path, $source_content)) {
+        $settings['enabled'] = false;
+        ccm_tools_redis_save_settings($settings);
         $result['message'] = __('Could not install object-cache.php. Please check file permissions.', 'ccm-tools');
         return $result;
     }
-    
-    // Verify the installation
-    if (!file_exists($dropin_path)) {
-        $result['message'] = __('Installation verification failed.', 'ccm-tools');
-        return $result;
-    }
-    
+
     // Keep only the most recent drop-in backups.
     ccm_tools_redis_prune_backups(WP_CONTENT_DIR, 'object-cache-backup-*.php', 5);
-
-    // Update settings to mark as enabled
-    $settings = ccm_tools_redis_get_settings();
-    $settings['enabled'] = true;
-    ccm_tools_redis_save_settings($settings);
-
-    // Write the matching constants to wp-config.php so enabling is one-click
-    // (previously a separate "Add to wp-config" step that was easily missed).
-    $config_written = false;
-    if (function_exists('ccm_tools_redis_build_config_array')) {
-        $cfg = ccm_tools_redis_add_config(ccm_tools_redis_build_config_array($settings));
-        $config_written = !empty($cfg['success']);
-    }
 
     // Flush the cache
     if (function_exists('wp_cache_flush')) {
@@ -639,6 +646,11 @@ function ccm_tools_redis_prune_backups($dir, $glob_suffix, $keep = 5) {
     foreach (array_slice($files, $keep) as $old) {
         @unlink($old);
     }
+}
+
+// True when wp-config.php already gave this request a non-empty key salt.
+function ccm_tools_redis_salt_in_force() {
+    return defined('WP_CACHE_KEY_SALT') && (string) WP_CACHE_KEY_SALT !== '';
 }
 
 /* a8e30d28751c9dc2 */
@@ -823,17 +835,34 @@ function ccm_tools_redis_refresh_dropin($install_if_missing = false) {
         return $result;
     }
 
+    $source_content = @file_get_contents($source);
+    if ($source_content === false) {
+        $result['message'] = 'could not read bundled drop-in';
+        return $result;
+    }
+
+    /* 2b6892a5d5b543d3 */
+    // Synced BEFORE the drop-in is written, so a fresh install never runs unconfigured.
+    $synced = false;
+    $sync_settings = function_exists('ccm_tools_redis_get_settings') ? ccm_tools_redis_get_settings() : array();
+    if (!empty($sync_settings['enabled'])
+        && function_exists('ccm_tools_redis_build_config_array')
+        && function_exists('ccm_tools_redis_add_config')
+    ) {
+        $cfg = ccm_tools_redis_add_config(ccm_tools_redis_build_config_array($sync_settings));
+        $synced = !empty($cfg['success']);
+    }
+    if (!$status['exists'] && !$synced && !ccm_tools_redis_salt_in_force()) {
+        $result['message'] = 'wp-config.php has no Redis settings and they could not be written; drop-in not installed';
+        return $result;
+    }
+
     // Back up the outgoing CCM drop-in before overwriting.
     if ($status['exists']) {
         @copy($dest, WP_CONTENT_DIR . '/object-cache-backup-' . date('Y-m-d-His') . '.php');
     }
 
     /* 647c2c6b0a7cccbd */
-    $source_content = @file_get_contents($source);
-    if ($source_content === false) {
-        $result['message'] = 'could not read bundled drop-in';
-        return $result;
-    }
     if (!ccm_tools_redis_atomic_write_file($dest, $source_content)) {
         $result['message'] = 'atomic replace failed (check permissions or disk space)';
         return $result;
@@ -843,15 +872,6 @@ function ccm_tools_redis_refresh_dropin($install_if_missing = false) {
 
     $result['changed'] = true;
     $result['message'] = 'drop-in refreshed';
-
-    /* 2b6892a5d5b543d3 */
-    $sync_settings = function_exists('ccm_tools_redis_get_settings') ? ccm_tools_redis_get_settings() : array();
-    if (!empty($sync_settings['enabled'])
-        && function_exists('ccm_tools_redis_build_config_array')
-        && function_exists('ccm_tools_redis_add_config')
-    ) {
-        ccm_tools_redis_add_config(ccm_tools_redis_build_config_array($sync_settings));
-    }
 
     return $result;
 }

@@ -1,5 +1,30 @@
 # CCM Tools — Changelog
 
+## v8.16.1 - Redis enable writes wp-config.php before the drop-in
+
+Found on Ignea while moving every site onto the CCM drop-in: enabling Redis
+copied object-cache.php into place first and wrote the database and key salt
+to wp-config.php afterwards. A page request that landed in that gap ran the
+drop-in with no database and no salt, and wrote unsalted keys into Redis
+database 0, which other sites may share. One site's enable left about 1,700
+stray keys there.
+
+- **Enable now writes wp-config.php first**, then puts the drop-in in place.
+- **The drop-in is written atomically** (temporary file, then rename), so no
+  request can include a half-copied file.
+- **If wp-config.php cannot be written** and it does not already set a key
+  salt, Enable stops without installing the drop-in, instead of leaving it
+  running unconfigured.
+- The automatic re-install of a missing drop-in follows the same order.
+- **The drop-in will not touch Redis without a key salt.** Write order alone
+  cannot close the gap: a request reads wp-config.php at the start of boot
+  and loads the drop-in a few milliseconds later, so it can miss the
+  constants and still find the new drop-in. With no WP_CACHE_KEY_SALT the
+  drop-in now never connects, tells WordPress there is no persistent cache
+  (so that request's transients go to the database rather than being lost),
+  and caches in memory for the request only. Every live CCM drop-in on our
+  servers already has a salt, so none of them is affected.
+
 ## v8.16.0 - Redis HTML footnote removed
 
 The Redis drop-in could append an HTML comment with cache hit/miss counts

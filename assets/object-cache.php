@@ -8,7 +8,7 @@
  * wp_cache_remember(), KEEPTTL on incr/decr.
  * 
  * @package CCM_Tools
- * @version 8.16.0
+ * @version 8.16.1
  *
  * This file should be placed in wp-content/object-cache.php
  */
@@ -281,6 +281,16 @@ class CCM_Redis_Object_Cache {
         $this->blog_prefix = is_multisite() ? (int) $blog_id . ':' : '';
 
         $this->load_config();
+
+        // No key salt = wp-config.php is not configured (yet, or mid-enable). Never touch
+        // Redis unsalted; run in-memory and let transients fall back to the options table.
+        if ((string) $this->key_salt === '') {
+            if (function_exists('wp_using_ext_object_cache')) {
+                wp_using_ext_object_cache(false);
+            }
+            return;
+        }
+
         $this->connect();
     }
 
